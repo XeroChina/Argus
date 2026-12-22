@@ -125,8 +125,13 @@ mod tests {
         let to_args = |items: &[&str]| items.iter().map(OsString::from).collect::<Vec<_>>();
         assert!(should_wait_for_child(&to_args(&["--mcp"])));
         assert!(should_wait_for_child(&to_args(&["--argus-updater-check"])));
-        assert!(should_wait_for_child(&to_args(&["--argus-build-info", "--test"])));
-        assert!(should_wait_for_child(&to_args(&["--probe-hwnd-presentation"])));
+        assert!(should_wait_for_child(&to_args(&[
+            "--argus-build-info",
+            "--test"
+        ])));
+        assert!(should_wait_for_child(&to_args(&[
+            "--probe-hwnd-presentation"
+        ])));
         assert!(!should_wait_for_child(&to_args(&[])));
         assert!(!should_wait_for_child(&to_args(&["--hidden"])));
         assert!(!should_wait_for_child(&to_args(&["--page", "processes"])));

@@ -517,15 +517,18 @@ mod tests {
         };
         let portable = || Some(PathBuf::from(r"D:\Portable\Argus\Data"));
         assert_eq!(
-            real.directory_in_with("APPDATA", lookup(None), portable).unwrap(),
+            real.directory_in_with("APPDATA", lookup(None), portable)
+                .unwrap(),
             PathBuf::from(r"D:\Portable\Argus\Data")
         );
         assert_eq!(
-            real.directory_in_with("LOCALAPPDATA", lookup(None), portable).unwrap(),
+            real.directory_in_with("LOCALAPPDATA", lookup(None), portable)
+                .unwrap(),
             PathBuf::from(r"D:\Portable\Argus\Data")
         );
         assert_eq!(
-            test.directory_in_with("APPDATA", lookup(None), portable).unwrap(),
+            test.directory_in_with("APPDATA", lookup(None), portable)
+                .unwrap(),
             PathBuf::from(r"C:\Users\a\AppData\Roaming\dev.argus.taskmanager.test.shots")
         );
     }

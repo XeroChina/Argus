@@ -156,7 +156,9 @@ mod tests {
         );
         assert_eq!(
             data_dir_from_root(&root, "dev.argus.taskmanager.custom", default_id),
-            root.join(DATA_DIR).join("profiles").join("dev.argus.taskmanager.custom")
+            root.join(DATA_DIR)
+                .join("profiles")
+                .join("dev.argus.taskmanager.custom")
         );
     }
 }

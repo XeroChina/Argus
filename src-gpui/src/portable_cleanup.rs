@@ -352,6 +352,9 @@ mod tests {
     fn dedup_dirs_keeps_single_copy_in_order() {
         let a = PathBuf::from(r"D:\Portable\Argus\Data");
         let b = PathBuf::from(r"D:\Portable\Other");
-        assert_eq!(dedup_dirs(vec![a.clone(), a.clone(), b.clone()]), vec![a, b]);
+        assert_eq!(
+            dedup_dirs(vec![a.clone(), a.clone(), b.clone()]),
+            vec![a, b]
+        );
     }
 }
