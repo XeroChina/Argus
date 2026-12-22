@@ -90,7 +90,9 @@ pub fn run(app: &Host, delete_data: bool) -> Result<PortableCleanupReport, Guide
     // Remember the original portable executable before admin runtime records
     // are deleted, so "Show file & quit" reveals the user's actual EXE even
     // when invoked from an administrator copy.
-    if let Ok(exe) = std::env::current_exe() {
+    if let Some(launcher) = crate::portable_mode::launcher_exe(id) {
+        *REVEAL_TARGET.lock().unwrap_or_else(|e| e.into_inner()) = Some(launcher);
+    } else if let Ok(exe) = std::env::current_exe() {
         let target = if argus_service::admin::is_copy(&exe, id) {
             argus_service::admin::source(id)
                 .filter(|path| path.is_file())
@@ -124,13 +126,15 @@ pub fn run(app: &Host, delete_data: bool) -> Result<PortableCleanupReport, Guide
         crate::logging::close();
         crate::window_state::suppress();
         DATA_DELETED.store(true, Ordering::Release);
-        let dirs: Vec<PathBuf> = [
-            app.path().app_config_dir().ok(),
-            app.path().app_local_data_dir().ok(),
-        ]
-        .into_iter()
-        .flatten()
-        .collect();
+        let dirs = dedup_dirs(
+            [
+                app.path().app_config_dir().ok(),
+                app.path().app_local_data_dir().ok(),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+        );
         remove_data_dirs(&dirs)
     } else {
         if app.settings().get().kernel_sensors {
@@ -157,8 +161,11 @@ pub fn reveal_and_quit(app: &Host) -> Result<(), String> {
         .unwrap_or_else(|e| e.into_inner())
         .clone()
         .or_else(|| {
-            let exe = std::env::current_exe().ok()?;
             let id = &app.config().identifier;
+            if let Some(launcher) = crate::portable_mode::launcher_exe(id) {
+                return Some(launcher);
+            }
+            let exe = std::env::current_exe().ok()?;
             if argus_service::admin::is_copy(&exe, id) {
                 argus_service::admin::source(id)
                     .filter(|path| path.is_file())
@@ -261,6 +268,18 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// Removes duplicate directory entries while preserving order, such as when
+/// marker-activated portable mode points config and local data at one folder.
+fn dedup_dirs(dirs: Vec<PathBuf>) -> Vec<PathBuf> {
+    let mut unique = Vec::with_capacity(dirs.len());
+    for dir in dirs {
+        if !unique.contains(&dir) {
+            unique.push(dir);
+        }
+    }
+    unique
+}
+
 /// Removes each directory in `dirs`, retrying briefly for files that are still
 /// closing, and returns any paths that could not be fully deleted.
 fn remove_data_dirs(dirs: &[PathBuf]) -> Vec<String> {
@@ -299,8 +318,8 @@ fn has_entries(path: &std::path::Path) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{format_leftover_paths, has_entries, remove_data_dirs};
-    use std::fs;
+    use super::{dedup_dirs, format_leftover_paths, has_entries, remove_data_dirs};
+    use std::{fs, path::PathBuf};
 
     #[test]
     fn remove_data_dirs_deletes_existing_folders_and_skips_missing() {
@@ -327,5 +346,12 @@ mod tests {
             format_leftover_paths(&["C:\\a".into(), "C:\\b".into()]),
             "C:\\a\nC:\\b"
         );
+    }
+
+    #[test]
+    fn dedup_dirs_keeps_single_copy_in_order() {
+        let a = PathBuf::from(r"D:\Portable\Argus\Data");
+        let b = PathBuf::from(r"D:\Portable\Other");
+        assert_eq!(dedup_dirs(vec![a.clone(), a.clone(), b.clone()]), vec![a, b]);
     }
 }

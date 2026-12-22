@@ -26,6 +26,7 @@ mod native_runtime;
 mod packaging;
 mod platform;
 mod portable_cleanup;
+mod portable_mode;
 mod regional;
 mod restart;
 mod sampler;
@@ -513,6 +514,9 @@ pub fn run() -> anyhow::Result<()> {
 /// (they are saved in the background), waiting for a save in progress.
 /// Every exit comes here: the quit handlers, the end of `run`, `exit_now`.
 pub(crate) fn flush_settings(host: &native_runtime::HostServices) {
+    if portable_cleanup::data_deleted() {
+        return;
+    }
     // A failure is logged where the file is written.
     let _ = host.settings().flush();
 }

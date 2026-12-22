@@ -20,7 +20,7 @@ const profile = quick ? ["--profile", "quick"] : ["--release"];
 const targetArgs = target.cross ? ["--target", target.rustTarget] : [];
 if (!args.has("--bundle-only")) {
   if (!args.has("--skip-helpers")) run("cargo", ["build", "--locked", ...targetArgs, ...profile, "-p", "argus-service", "--bins"]);
-  run("cargo", ["build", "--locked", ...targetArgs, ...profile, "-p", "argus", "--bin", "argus"]);
+  run("cargo", ["build", "--locked", ...targetArgs, ...profile, "-p", "argus", "--bin", "argus", "--bin", "argus-portable-launcher"]);
 }
 if (args.has("--installer") || args.has("--bundle-only"))
   run(process.execPath, ["scripts/bundle.mjs", "--arch", target.arch]);

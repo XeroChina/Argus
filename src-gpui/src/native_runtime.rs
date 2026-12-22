@@ -39,19 +39,35 @@ impl Paths {
 const TEST_DATA_ROOT: &str = "ARGUS_TEST_DATA_ROOT";
 impl Paths {
     fn directory(&self, base: &str) -> Result<PathBuf> {
-        self.directory_in(base, |name| std::env::var_os(name))
+        self.directory_in_with(
+            base,
+            |name| std::env::var_os(name),
+            || crate::portable_mode::data_dir(&self.id),
+        )
     }
-    /// `<base>\<identifier>`, or `<ARGUS_TEST_DATA_ROOT>\<base>\<identifier>`
-    /// for a test identity when that root is set; other identities never move.
+    /// `<ARGUS_TEST_DATA_ROOT>\<base>\<identifier>` for a test identity when
+    /// that root is set, `<PortableRoot>\Data` (or profile subdir) when
+    /// marker-activated portable mode is active, or `<base>\<identifier>`.
+    #[cfg(test)]
     fn directory_in(
         &self,
         base: &str,
         variable: impl Fn(&str) -> Option<std::ffi::OsString>,
     ) -> Result<PathBuf> {
-        if self.id.starts_with("dev.argus.taskmanager.test.")
-            && let Some(root) = variable(TEST_DATA_ROOT).filter(|root| !root.is_empty())
-        {
-            return Ok(PathBuf::from(root).join(base).join(&self.id));
+        self.directory_in_with(base, variable, || None)
+    }
+    fn directory_in_with(
+        &self,
+        base: &str,
+        variable: impl Fn(&str) -> Option<std::ffi::OsString>,
+        portable: impl FnOnce() -> Option<PathBuf>,
+    ) -> Result<PathBuf> {
+        if self.id.starts_with("dev.argus.taskmanager.test.") {
+            if let Some(root) = variable(TEST_DATA_ROOT).filter(|root| !root.is_empty()) {
+                return Ok(PathBuf::from(root).join(base).join(&self.id));
+            }
+        } else if let Some(dir) = portable() {
+            return Ok(dir);
         }
         Ok(PathBuf::from(
             variable(base)
@@ -489,5 +505,28 @@ mod tests {
             );
         }
         assert!(test.directory_in("LOCALAPPDATA", lookup(None)).is_err());
+    }
+
+    #[test]
+    fn portable_mode_redirects_non_test_identities_only() {
+        let test = Paths {
+            id: "dev.argus.taskmanager.test.shots".into(),
+        };
+        let real = Paths {
+            id: "dev.argus.taskmanager".into(),
+        };
+        let portable = || Some(PathBuf::from(r"D:\Portable\Argus\Data"));
+        assert_eq!(
+            real.directory_in_with("APPDATA", lookup(None), portable).unwrap(),
+            PathBuf::from(r"D:\Portable\Argus\Data")
+        );
+        assert_eq!(
+            real.directory_in_with("LOCALAPPDATA", lookup(None), portable).unwrap(),
+            PathBuf::from(r"D:\Portable\Argus\Data")
+        );
+        assert_eq!(
+            test.directory_in_with("APPDATA", lookup(None), portable).unwrap(),
+            PathBuf::from(r"C:\Users\a\AppData\Roaming\dev.argus.taskmanager.test.shots")
+        );
     }
 }

@@ -187,8 +187,11 @@ pub fn enabled(product: &str) -> bool {
     read(HKEY_CURRENT_USER, RUN, product).is_some()
 }
 
-pub fn enable_current(product: &str) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|e| os_message::io_error(&e))?;
+pub fn enable_current(product: &str, id: &str) -> Result<(), String> {
+    let exe = match crate::portable_mode::launcher_exe(id) {
+        Some(launcher) => launcher,
+        None => std::env::current_exe().map_err(|e| os_message::io_error(&e))?,
+    };
     write(HKEY_CURRENT_USER, RUN, product, &command(&exe, ARGS)).map_err(os_text)?;
     approve(product);
     Ok(())

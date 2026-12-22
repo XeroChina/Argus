@@ -1,0 +1,126 @@
+# Build and smoke-test the Windows x64 portable package (`Argus/`, root launcher,
+# `portable` marker, `Program/argus.exe`, and `Data/` user data storage).
+name: Portable x64
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: portable-x64-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  portable-x64:
+    name: Build and verify Windows x64 portable
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12.30.1
+          cache: true
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --component rustfmt,clippy --no-self-update
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          rustup default stable-x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: portable-x64
+          cache-on-failure: true
+      - run: pnpm install --frozen-lockfile
+      - name: Check module cycles and script tests
+        run: |
+          node scripts/module-cycles.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm test
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: rustfmt
+        run: cargo fmt --all --check
+      - name: Clippy (argus)
+        run: cargo clippy -p argus --all-targets --locked -- -D warnings
+      - name: Unit tests (argus)
+        run: |
+          cargo test --locked -p argus --lib
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p argus --bin argus-portable-launcher
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build release binaries (x64)
+        run: node scripts/build.mjs --arch x64
+      - name: Package Windows x64 portable archive
+        run: node scripts/portable.mjs --arch x64 --out-dir target/portable
+      - name: Verify portable layout and Data redirection
+        run: |
+          $ErrorActionPreference = "Stop"
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zipItem = Get-ChildItem "target/portable/Argus_*_x64-portable.zip" | Select-Object -First 1
+          if (-not $zipItem) { throw "Portable ZIP archive was not created" }
+          $zip = [System.IO.Compression.ZipFile]::OpenRead($zipItem.FullName)
+          try {
+            $entries = @($zip.Entries | ForEach-Object { $_.FullName })
+            foreach ($expected in "Argus/argus.exe", "Argus/portable", "Argus/Program/argus.exe", "Argus/Data/") {
+              if ($entries -notcontains $expected) {
+                throw "Missing expected ZIP entry: $expected (got: $($entries -join ', '))"
+              }
+            }
+          } finally {
+            $zip.Dispose()
+          }
+
+          $smokeRoot = Join-Path $env:RUNNER_TEMP "argus-portable-smoke"
+          if (Test-Path -LiteralPath $smokeRoot) { Remove-Item -LiteralPath $smokeRoot -Recurse -Force }
+          [System.IO.Compression.ZipFile]::ExtractToDirectory($zipItem.FullName, $smokeRoot)
+          $appDir = Join-Path $smokeRoot "Argus"
+          $launcher = Join-Path $appDir "argus.exe"
+          $roaming = Join-Path $env:APPDATA "dev.argus.taskmanager"
+          $local = Join-Path $env:LOCALAPPDATA "dev.argus.taskmanager"
+          $hadRoaming = Test-Path -LiteralPath $roaming
+          $hadLocal = Test-Path -LiteralPath $local
+
+          Start-Process -FilePath $launcher -ArgumentList "--hidden", "--stop-after", "5" -WorkingDirectory $appDir -WindowStyle Hidden | Out-Null
+          $logPath = Join-Path $appDir "Data\logs\diagnostics\argus.log"
+          $deadline = (Get-Date).AddSeconds(20)
+          while (-not (Test-Path -LiteralPath $logPath) -and (Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 500
+          }
+          Start-Sleep -Seconds 2
+          Get-Process -Name "argus" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+          if (-not (Test-Path -LiteralPath $logPath)) {
+            throw "Expected portable log file at $logPath"
+          }
+          if (-not $hadRoaming -and (Test-Path -LiteralPath $roaming)) {
+            throw "Portable run unexpectedly created $roaming"
+          }
+          if (-not $hadLocal -and (Test-Path -LiteralPath $local)) {
+            throw "Portable run unexpectedly created $local"
+          }
+          Write-Host "Portable smoke test passed: $logPath"
+          Get-ChildItem -LiteralPath (Join-Path $appDir "Data") -Recurse | ForEach-Object { Write-Host $_.FullName }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Argus-x64-portable
+          path: |
+            target/portable/Argus_*_x64-portable.zip
+            target/portable/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

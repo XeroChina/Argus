@@ -10,13 +10,15 @@ fn main() {
     let version = build_version::detect();
     println!("cargo:rustc-env=ARGUS_VERSION={}", version.full);
     println!("cargo:rustc-env=ARGUS_BUILD_NUMBER={}", version.build);
-    app_resource::configure(&app_resource::Program {
-        bin: "argus",
-        description: None,
-        icon: true,
-        version: &version.full,
-        build: version.build,
-    });
+    for bin in ["argus", "argus-portable-launcher"] {
+        app_resource::configure(&app_resource::Program {
+            bin,
+            description: None,
+            icon: true,
+            version: &version.full,
+            build: version.build,
+        });
+    }
     let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
     println!("cargo:rerun-if-env-changed=ARGUS_BUILD_ASSETS");
     let assets = std::env::var_os("ARGUS_BUILD_ASSETS")

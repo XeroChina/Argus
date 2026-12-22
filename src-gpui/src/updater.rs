@@ -165,6 +165,9 @@ const INSTALLER: Artifact = Artifact::Installer(Arch::current());
 /// another installation's uninstaller, and so does the Task Manager copy of
 /// one when Argus is not installed.
 fn is_portable(id: &str) -> bool {
+    if crate::portable_mode::root(id).is_some() {
+        return true;
+    }
     let Ok(exe) = std::env::current_exe() else {
         return true;
     };

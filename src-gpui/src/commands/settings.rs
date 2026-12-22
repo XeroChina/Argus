@@ -273,7 +273,7 @@ pub fn set_autostart(app: &Host, enabled: bool) -> Result<SettingsView, String> 
         // Enabling as usual would name this copy of the task manager replacement.
         autostart::enable_installed(product)?;
     } else {
-        autostart::enable_current(product)?;
+        autostart::enable_current(product, &app.config().identifier)?;
     }
     Ok(settings_view(app))
 }

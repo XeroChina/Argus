@@ -123,12 +123,18 @@ fn command(identifier: &str) -> (PathBuf, Vec<String>) {
     } else {
         Running::Program
     };
-    let program = program(
-        exe,
-        running,
-        || argus_service::admin::source(identifier),
-        || crate::autostart::installed(argus_app::config::product_name()),
-    );
+    let program = if !matches!(running, Running::InterfaceCopy)
+        && let Some(launcher) = crate::portable_mode::launcher_exe(identifier)
+    {
+        launcher
+    } else {
+        program(
+            exe,
+            running,
+            || argus_service::admin::source(identifier),
+            || crate::autostart::installed(argus_app::config::product_name()),
+        )
+    };
     let mut args = vec!["--mcp".to_owned()];
     if identifier != crate::default_identifier() {
         args.extend(["--identifier".to_owned(), identifier.to_owned()]);
