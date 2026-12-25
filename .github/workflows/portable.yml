@@ -6,6 +6,8 @@ on:
   push:
     branches:
       - main
+    tags:
+      - "v*-xero*"
   workflow_dispatch:
 
 permissions:
@@ -13,7 +15,7 @@ permissions:
 
 concurrency:
   group: portable-x64-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref_type != 'tag' }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -21,6 +23,8 @@ env:
 jobs:
   portable-x64:
     name: Build and verify Windows x64 portable
+    permissions:
+      contents: write
     runs-on: windows-latest
     timeout-minutes: 90
     defaults:
@@ -30,6 +34,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          fetch-tags: true
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -124,3 +129,57 @@ jobs:
             target/portable/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+      - name: Publish GitHub Release (Windows x64 portable ZIP)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tag = $env:GITHUB_REF_NAME
+          $version = $tag -replace '^v', ''
+          $pkgVersion = (Get-Content -LiteralPath "package.json" -Raw | ConvertFrom-Json).version
+          if ($version -ne $pkgVersion) {
+            throw "Tag version $version does not match package.json version $pkgVersion"
+          }
+          $zipPath = "target/portable/Argus_${version}_x64-portable.zip"
+          if (-not (Test-Path -LiteralPath $zipPath)) {
+            $found = (Get-ChildItem "target/portable/*.zip" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Name) -join ", "
+            throw "Expected portable archive not found: $zipPath (found: $found)"
+          }
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zipPath).Hash.ToLowerInvariant()
+          $upstreamVersion = $version -replace '-xero\d+$', ''
+          $notesLines = @(
+            "基于上游 [Ray-lea/Argus v$upstreamVersion](https://github.com/Ray-lea/Argus/releases/tag/v$upstreamVersion) 同步构建的 Windows x64 便携定制版（仅发布便携 ZIP 包）。",
+            "",
+            "### 便携版目录结构",
+            '```text',
+            "Argus/",
+            "├── argus.exe          # 根目录轻量启动器",
+            "├── portable           # 便携模式标记文件（存在即激活 Data/ 重定向）",
+            "├── Program/",
+            "│   └── argus.exe      # Argus 主程序",
+            "└── Data/              # 所有用户数据（配置、偏好、日志、历史记录、签名缓存等）",
+            '```',
+            "",
+            "### 使用说明",
+            '- 解压后直接运行根目录 `argus.exe` 即可，所有用户数据保存在 `Data/` 目录。',
+            '- 若需要管理员权限且不想在系统中注册计划任务或留下 `Program Files\Argus Privileged` 副本，请直接右键根目录 `argus.exe` 选择「以管理员身份运行」。',
+            "",
+            "### 下载校验",
+            ('- 文件：`Argus_' + $version + '_x64-portable.zip`'),
+            ('- SHA-256：`' + $hash + '`')
+          )
+          $notesPath = "target/portable/release-notes.md"
+          $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllText((Join-Path (Resolve-Path "target/portable").Path "release-notes.md"), ($notesLines -join "`n") + "`n", $utf8NoBom)
+
+          $existing = gh release view $tag --json tagName 2>$null
+          if ($LASTEXITCODE -eq 0 -and $existing) {
+            gh release upload $tag $zipPath --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $tag --title "Argus $tag" --notes-file $notesPath
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            gh release create $tag $zipPath --verify-tag --title "Argus $tag" --notes-file $notesPath
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
